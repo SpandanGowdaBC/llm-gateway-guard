@@ -51,4 +51,13 @@ Regex matching is linear-time and ReDoS-safe, but has trade-offs:
 
 ### Honest Limitations: Token Estimation
 - **Heuristic Estimate**: 4 characters per token is a general English approximation; actual tokenizer models (e.g. tiktoken, cl100k_base) produce different counts depending on vocabulary, code, or non-English characters.
-- **In-Memory Only**: Early tracking is in-memory and lost upon restart (persistent event streaming via Kafka to ClickHouse planned for Week 3).
+
+## Usage Tracking: In-Memory Counters (Day 6)
+- **UsageEvent**: Immutable record capturing request metadata (`tenantId`, `timestamp`, `inputTokens`, `outputTokens`, `blocked`).
+- **UsageSummary**: Immutable aggregate summary (`totalRequests`, `blockedRequests`, `inputTokens`, `outputTokens`) with safe zero-value defaults for unknown tenants.
+- **UsageTracker**: Interface contract defining `record(event)` and `summaryFor(tenantId)`, decoupling callers from storage mechanisms.
+- **InMemoryUsageTracker**: Thread-safe in-memory store utilizing `ConcurrentHashMap` and per-tenant `AtomicLong` counters, guaranteeing zero lost updates under concurrent multi-threaded load.
+
+### Honest Limitations: In-Memory Usage Tracking
+- **Ephemeral Storage**: All counters reside strictly in JVM RAM and reset back to zero upon application reboot or crash.
+- **Single-Instance Only**: Counters are local to one server node and cannot aggregate usage across scaled gateway replicas (persistent event streaming via Kafka to ClickHouse planned for Week 3).
