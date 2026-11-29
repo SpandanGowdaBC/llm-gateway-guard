@@ -18,6 +18,7 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Day 4: Built Prompt-Injection Risk Scoring Guardrail layer before PII redaction and LLM call. Created `InjectionRule` and `InjectionResult` records, `Decision` enum (`ALLOW`, `FLAG`, `BLOCK`), `PromptNormalizer` (lowercasing, collapsing whitespace, stripping zero-width and control characters), four defensive starter rules in `InjectionRules` (`IGNORE_INSTRUCTIONS`, `REVEAL_SYSTEM_PROMPT`, `ROLE_OVERRIDE`, `DELIMITER_ABUSE`) with balanced weights, `InjectionProperties` with `@ConfigurationProperties` and `@ConfigurationPropertiesScan`, and `InjectionScorer` pipeline capping scores at 100. Wired into `ChatService` with early exit throwing `PromptInjectionException` (mapped to HTTP 403 Forbidden in `GlobalExceptionHandler`) and enriched `ChatResponse` with `riskScore`, `decision`, and `matchedRules`. Added honest limitations in `README.md`. Added 19 new tests across `PromptNormalizerTest`, `IgnoreInstructionsRuleTest`, `InjectionRulesTest`, `InjectionScorerTest`, and `ChatControllerTest`, bringing total suite to 49 passing tests.
 - Day 5: Built `TokenEstimator` for fast, zero-memory token estimation using `ceil(characters / 4.0)` (at least 1 token for non-empty text, 0 for null/empty). Added 5 unit tests in `TokenEstimatorTest` (short text, long text, empty, null, single character). Added honest limitations to `README.md`. Total test suite reached 54 passing tests.
 - Day 6: Built in-memory thread-safe tenant usage tracking. Created `UsageEvent` and `UsageSummary` immutable Java 21 records. Created `UsageTracker` interface contract. Implemented `InMemoryUsageTracker` with `ConcurrentHashMap` and `AtomicLong` counters. Designed and added 5 unit tests in `InMemoryUsageTrackerTest` (single event, blocked event, tenant isolation, unknown tenant zeroes, and 10-thread concurrency). Broke it on purpose to demonstrate race conditions with non-atomic primitives. Total test suite reached 59 passing tests.
+- Day 7: Wired `UsageTracker` into `ChatService` and exposed `GET /api/usage`. Registered `InMemoryUsageTracker` as a Spring `@Component` singleton. Recorded usage on normal requests with redacted input tokens and reply tokens. Recorded security blocks with zero tokens before throwing `PromptInjectionException`. Created `UsageController` reading tenant strictly from `TenantContext` to prevent cross-tenant parameter tampering. Added 5 tests in `UsageControllerTest` (normal chat counts, blocked chat counts, tenant isolation, 401 on missing JWT, zero prompt leakage). Total test suite reached 64 passing tests.
 
 ## Concepts I understand (in my own words)
 - Maven builds the project and downloads libraries; Spring Boot sets up the web server.
@@ -53,9 +54,16 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Interface decoupling: `UsageTracker` acts as a contract so we can swap in Kafka or a database later without changing caller code.
 - Thread safety and race conditions: In multi-threaded servers, plain `count++` executes as 3 steps (read, modify, write); colliding threads overwrite each other and lose counts. `AtomicLong` and `ConcurrentHashMap` guarantee thread-safe atomic updates.
 - Safe null-handling for missing keys: Querying an unknown tenant safely returns zeroed counters (`UsageSummary.empty()`) instead of throwing NullPointerException.
+- Shared bean lifecycle: Marking `InMemoryUsageTracker` with `@Component` ensures a single shared singleton instance, preventing split/lost counts across services and controllers.
+- Redacted token billing: Input tokens must be estimated on `redaction.redactedText()` because only the sanitized prompt is actually transmitted to the LLM.
+- Pre-throw event recording: Recording security blocks directly before throwing `PromptInjectionException` guarantees blocks are counted without relying on brittle `try/finally` logic that could miscount unrelated exceptions.
+- Zero-leakage usage endpoint: `GET /api/usage` resolves tenant strictly from `TenantContext` (derived from signed JWT) rather than request parameters, preventing tenants from snooping on each other. Responses strictly return numeric aggregates with zero prompt or reply text.
 
 ## Concepts I'm still shaky on
 - Java vs Python syntax reflexes (e.g. `text.length()` vs `len(text)`, curly braces `{}` vs colons `:`).
+
+## Next up
+- Week 3: Event pipeline (publishing usage events to Kafka topics, batch consumer, and ClickHouse persistence).
 
 ## Next up
 - Week 3: Event pipeline (publishing usage events to Kafka topics, batch consumer, and ClickHouse persistence).

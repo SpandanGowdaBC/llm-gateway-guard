@@ -1,8 +1,12 @@
 package com.spandan.llm_gateway_guard;
 
+import org.springframework.stereotype.Component;
+
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
+// CORE: Single shared bean tracking usage across all controllers and services
+@Component
 public class InMemoryUsageTracker implements UsageTracker {
 
     static class TenantCounters {

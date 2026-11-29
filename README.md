@@ -52,11 +52,13 @@ Regex matching is linear-time and ReDoS-safe, but has trade-offs:
 ### Honest Limitations: Token Estimation
 - **Heuristic Estimate**: 4 characters per token is a general English approximation; actual tokenizer models (e.g. tiktoken, cl100k_base) produce different counts depending on vocabulary, code, or non-English characters.
 
-## Usage Tracking: In-Memory Counters (Day 6)
+## Usage Tracking: In-Memory Counters & API (Days 6 & 7)
 - **UsageEvent**: Immutable record capturing request metadata (`tenantId`, `timestamp`, `inputTokens`, `outputTokens`, `blocked`).
 - **UsageSummary**: Immutable aggregate summary (`totalRequests`, `blockedRequests`, `inputTokens`, `outputTokens`) with safe zero-value defaults for unknown tenants.
 - **UsageTracker**: Interface contract defining `record(event)` and `summaryFor(tenantId)`, decoupling callers from storage mechanisms.
-- **InMemoryUsageTracker**: Thread-safe in-memory store utilizing `ConcurrentHashMap` and per-tenant `AtomicLong` counters, guaranteeing zero lost updates under concurrent multi-threaded load.
+- **InMemoryUsageTracker**: Thread-safe in-memory store utilizing `ConcurrentHashMap` and per-tenant `AtomicLong` counters, guaranteeing zero lost updates under concurrent multi-threaded load. Registered as a Spring `@Component` singleton.
+- **GET /api/usage**: Protected endpoint returning the caller's aggregate usage. Reads `tenantId` strictly from `TenantContext` to prevent cross-tenant parameter tampering. Exposes zero prompt or reply text to preserve privacy.
+- **Redacted Token Accounting**: Input tokens are estimated on sanitized prompts (`redaction.redactedText()`) matching what is sent to the LLM. Blocked requests record 0 tokens and `blocked=true` before throwing HTTP 403.
 
 ### Honest Limitations: In-Memory Usage Tracking
 - **Ephemeral Storage**: All counters reside strictly in JVM RAM and reset back to zero upon application reboot or crash.

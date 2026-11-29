@@ -49,7 +49,8 @@ class ChatControllerTest {
         when(mockLlmClient.generateReply(anyString()))
                 .thenAnswer(inv -> "Mock reply to: " + inv.getArgument(0));
 
-        ChatService chatService = new ChatService(mockLlmClient, redactor, scorer);
+        UsageTracker usageTracker = new InMemoryUsageTracker();
+        ChatService chatService = new ChatService(mockLlmClient, redactor, scorer, usageTracker);
         ChatController controller = new ChatController(chatService);
         JwtAuthFilter filter = new JwtAuthFilter(SECRET);
 
