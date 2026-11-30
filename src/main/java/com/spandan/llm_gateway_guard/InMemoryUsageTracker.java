@@ -2,6 +2,7 @@ package com.spandan.llm_gateway_guard;
 
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -18,6 +19,16 @@ public class InMemoryUsageTracker implements UsageTracker {
 
     // CORE: Thread-safe map storing usage per tenant
     private final ConcurrentHashMap<String, TenantCounters> map = new ConcurrentHashMap<>();
+    private final CostCalculator costCalculator;
+
+    public InMemoryUsageTracker(CostCalculator costCalculator) {
+        this.costCalculator = costCalculator;
+    }
+
+    // Convenience constructor for tests with default pricing
+    public InMemoryUsageTracker() {
+        this(new CostCalculator(new PricingProperties(null, null)));
+    }
 
     @Override
     public void record(UsageEvent event) {
@@ -38,11 +49,17 @@ public class InMemoryUsageTracker implements UsageTracker {
         if (counters == null) {
             return UsageSummary.empty();
         }
+        long inTokens = counters.inputTokens.get();
+        long outTokens = counters.outputTokens.get();
+        // CORE: Calculate estimated cost at READ time based on current pricing
+        BigDecimal estimatedCost = costCalculator.cost(inTokens, outTokens);
+
         return new UsageSummary(
-            counters.totalRequests.get(),
-            counters.blockedRequests.get(),
-            counters.inputTokens.get(),
-            counters.outputTokens.get()
+                counters.totalRequests.get(),
+                counters.blockedRequests.get(),
+                inTokens,
+                outTokens,
+                estimatedCost
         );
     }
 }

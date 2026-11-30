@@ -31,6 +31,7 @@ class UsageControllerTest {
 
     private MockMvc mockMvc;
     private InMemoryUsageTracker usageTracker;
+    private LlmClient mockLlmClient;
 
     @BeforeEach
     void setUp() {
@@ -51,7 +52,7 @@ class UsageControllerTest {
                 new InjectionProperties(30, 70)
         );
 
-        LlmClient mockLlmClient = mock(LlmClient.class);
+        mockLlmClient = mock(LlmClient.class);
         when(mockLlmClient.generateReply(anyString()))
                 .thenAnswer(inv -> "Mock reply to: " + inv.getArgument(0));
 
@@ -165,5 +166,28 @@ class UsageControllerTest {
         String json = result.getResponse().getContentAsString();
         assertFalse(json.contains("Project Titan"), "Summary must never contain prompt text");
         assertFalse(json.contains("Mock reply"), "Summary must never contain LLM reply text");
+    }
+
+    @Test
+    void usageSummary_returnsAccurateEstimatedCostMatchingConfiguredPrices() throws Exception {
+        // 5. /api/usage returns estimatedCost matching configured prices (0.50 input, 1.50 output per 1k)
+        // 12-char prompt = 3 tokens. 16-char reply = 4 tokens.
+        // Cost: (3 * 0.0005) + (4 * 0.0015) = 0.0015 + 0.0060 = 0.0075
+        String token = createToken("tenant-pricing");
+
+        when(mockLlmClient.generateReply(anyString())).thenReturn("1234567890123456");
+
+        mockMvc.perform(post("/api/chat")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"message\": \"123456789012\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/usage")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inputTokens").value(3))
+                .andExpect(jsonPath("$.outputTokens").value(4))
+                .andExpect(jsonPath("$.estimatedCost").value(0.0075));
     }
 }

@@ -19,6 +19,7 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Day 5: Built `TokenEstimator` for fast, zero-memory token estimation using `ceil(characters / 4.0)` (at least 1 token for non-empty text, 0 for null/empty). Added 5 unit tests in `TokenEstimatorTest` (short text, long text, empty, null, single character). Added honest limitations to `README.md`. Total test suite reached 54 passing tests.
 - Day 6: Built in-memory thread-safe tenant usage tracking. Created `UsageEvent` and `UsageSummary` immutable Java 21 records. Created `UsageTracker` interface contract. Implemented `InMemoryUsageTracker` with `ConcurrentHashMap` and `AtomicLong` counters. Designed and added 5 unit tests in `InMemoryUsageTrackerTest` (single event, blocked event, tenant isolation, unknown tenant zeroes, and 10-thread concurrency). Broke it on purpose to demonstrate race conditions with non-atomic primitives. Total test suite reached 59 passing tests.
 - Day 7: Wired `UsageTracker` into `ChatService` and exposed `GET /api/usage`. Registered `InMemoryUsageTracker` as a Spring `@Component` singleton. Recorded usage on normal requests with redacted input tokens and reply tokens. Recorded security blocks with zero tokens before throwing `PromptInjectionException`. Created `UsageController` reading tenant strictly from `TenantContext` to prevent cross-tenant parameter tampering. Added 5 tests in `UsageControllerTest` (normal chat counts, blocked chat counts, tenant isolation, 401 on missing JWT, zero prompt leakage). Total test suite reached 64 passing tests.
+- Day 8: Added pricing configuration and estimated cost calculations. Created `PricingProperties` bound to `gateway.pricing` with `BigDecimal` input and output rates per 1,000 tokens. Implemented `CostCalculator` computing token costs with scale 4 and `RoundingMode.HALF_UP`. Added `estimatedCost` to `UsageSummary` and wired calculation at read-time in `InMemoryUsageTracker`. Added 5 new tests across `CostCalculatorTest` and `UsageControllerTest` (zero tokens, 1000 input tokens, both input and output applied, non-round token half-up rounding, and end-to-end `/api/usage` cost response). Total test suite reached 69 passing tests.
 
 ## Concepts I understand (in my own words)
 - Maven builds the project and downloads libraries; Spring Boot sets up the web server.
@@ -58,6 +59,16 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Redacted token billing: Input tokens must be estimated on `redaction.redactedText()` because only the sanitized prompt is actually transmitted to the LLM.
 - Pre-throw event recording: Recording security blocks directly before throwing `PromptInjectionException` guarantees blocks are counted without relying on brittle `try/finally` logic that could miscount unrelated exceptions.
 - Zero-leakage usage endpoint: `GET /api/usage` resolves tenant strictly from `TenantContext` (derived from signed JWT) rather than request parameters, preventing tenants from snooping on each other. Responses strictly return numeric aggregates with zero prompt or reply text.
+- BigDecimal for financial calculations: Primitive `double` causes binary floating-point rounding errors (e.g. `0.1 + 0.2 = 0.30000000000000004`), which accumulate over millions of transactions. `BigDecimal` ensures exact base-10 precision and controlled rounding (`RoundingMode.HALF_UP`).
+- Read-time vs write-time pricing trade-off: Computing cost at read time keeps memory fast and lean by storing only raw `AtomicLong` token counts, but changes in configuration retroactively recalculate past totals at the new rate.
+- Asymmetric unit test design: Writing tests with unequal input and output token counts prevents accidental bugs (like swapped multipliers) from passing silently.
+- Java defensive null checks: Unlike Python which often provides helpful built-ins, invoking methods like `prompt.length()` on `null` crashes with `NullPointerException`, requiring defensive checks.
+
+## Concepts I'm still shaky on
+- Java vs Python syntax reflexes (e.g. `text.length()` vs `len(text)`, curly braces `{}` vs colons `:`).
+
+## Next up
+- Week 3: Event pipeline (publishing usage events to Kafka topics, batch consumer, and ClickHouse persistence).
 
 ## Concepts I'm still shaky on
 - Java vs Python syntax reflexes (e.g. `text.length()` vs `len(text)`, curly braces `{}` vs colons `:`).
