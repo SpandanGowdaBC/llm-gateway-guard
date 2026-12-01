@@ -20,6 +20,7 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Day 6: Built in-memory thread-safe tenant usage tracking. Created `UsageEvent` and `UsageSummary` immutable Java 21 records. Created `UsageTracker` interface contract. Implemented `InMemoryUsageTracker` with `ConcurrentHashMap` and `AtomicLong` counters. Designed and added 5 unit tests in `InMemoryUsageTrackerTest` (single event, blocked event, tenant isolation, unknown tenant zeroes, and 10-thread concurrency). Broke it on purpose to demonstrate race conditions with non-atomic primitives. Total test suite reached 59 passing tests.
 - Day 7: Wired `UsageTracker` into `ChatService` and exposed `GET /api/usage`. Registered `InMemoryUsageTracker` as a Spring `@Component` singleton. Recorded usage on normal requests with redacted input tokens and reply tokens. Recorded security blocks with zero tokens before throwing `PromptInjectionException`. Created `UsageController` reading tenant strictly from `TenantContext` to prevent cross-tenant parameter tampering. Added 5 tests in `UsageControllerTest` (normal chat counts, blocked chat counts, tenant isolation, 401 on missing JWT, zero prompt leakage). Total test suite reached 64 passing tests.
 - Day 8: Added pricing configuration and estimated cost calculations. Created `PricingProperties` bound to `gateway.pricing` with `BigDecimal` input and output rates per 1,000 tokens. Implemented `CostCalculator` computing token costs with scale 4 and `RoundingMode.HALF_UP`. Added `estimatedCost` to `UsageSummary` and wired calculation at read-time in `InMemoryUsageTracker`. Added 5 new tests across `CostCalculatorTest` and `UsageControllerTest` (zero tokens, 1000 input tokens, both input and output applied, non-round token half-up rounding, and end-to-end `/api/usage` cost response). Total test suite reached 69 passing tests.
+- Day 9 (Consolidation): No new features or code added. Quizzed on shaky topics (`text.length()` + `NullPointerException`, read-time pricing recalculation, and HTTP 400 vs 401 vs 403) and walked through two older files (`JwtAuthFilter.java` and `PiiRedactor.java`). Solid on `null` safety, read-time pricing, and rule ordering (`API_KEY` before `PHONE`); needed one extra round on 400 vs 403 and exact `JwtAuthFilter` details (`substring(7)` and `finally` clearing `TenantContext`).
 
 ## Concepts I understand (in my own words)
 - Maven builds the project and downloads libraries; Spring Boot sets up the web server.
@@ -66,15 +67,8 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 
 ## Concepts I'm still shaky on
 - Java vs Python syntax reflexes (e.g. `text.length()` vs `len(text)`, curly braces `{}` vs colons `:`).
-
-## Next up
-- Week 3: Event pipeline (publishing usage events to Kafka topics, batch consumer, and ClickHouse persistence).
-
-## Concepts I'm still shaky on
-- Java vs Python syntax reflexes (e.g. `text.length()` vs `len(text)`, curly braces `{}` vs colons `:`).
-
-## Next up
-- Week 3: Event pipeline (publishing usage events to Kafka topics, batch consumer, and ClickHouse persistence).
+- Distinguishing HTTP `400 Bad Request` (invalid/blank input) vs `403 Forbidden` (security block) on the first try without mixing them up.
+- Exact mechanics inside `JwtAuthFilter` (`substring(7)` stripping `"Bearer "`, and `finally` clearing `TenantContext` rather than the request/response).
 
 ## Next up
 - Week 3: Event pipeline (publishing usage events to Kafka topics, batch consumer, and ClickHouse persistence).
