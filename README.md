@@ -66,3 +66,7 @@ Regex matching is linear-time and ReDoS-safe, but has trade-offs:
 - **Ephemeral Storage**: All counters reside strictly in JVM RAM and reset back to zero upon application reboot or crash.
 - **Single-Instance Only**: Counters are local to one server node and cannot aggregate usage across scaled gateway replicas.
 - **Read-Time Pricing Recalculation**: Estimated cost is calculated on-the-fly at read time from raw token totals using the current configured prices. If prices in `application.properties` change, historical token usage is recalculated at the new rate (immutable event-time pricing planned for Kafka/ClickHouse in Week 3).
+
+## Event Pipeline: Local Kafka Broker (Day 10)
+- **Docker Compose (`docker-compose.yml`)**: Runs a single official Apache Kafka broker (`apache/kafka:4.1.2`) in **KRaft mode** (ZooKeeper-free), exposing `localhost:9092` and persisting partition logs to the `kafka_data` Docker volume (`/var/lib/kafka/data`).
+- **Topic (`usage-events`)**: Created with 1 partition and verified with CLI producer/consumer streaming and restart persistence checks (see [docs/kafka-notes.md](docs/kafka-notes.md)).

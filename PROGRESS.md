@@ -21,6 +21,7 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Day 7: Wired `UsageTracker` into `ChatService` and exposed `GET /api/usage`. Registered `InMemoryUsageTracker` as a Spring `@Component` singleton. Recorded usage on normal requests with redacted input tokens and reply tokens. Recorded security blocks with zero tokens before throwing `PromptInjectionException`. Created `UsageController` reading tenant strictly from `TenantContext` to prevent cross-tenant parameter tampering. Added 5 tests in `UsageControllerTest` (normal chat counts, blocked chat counts, tenant isolation, 401 on missing JWT, zero prompt leakage). Total test suite reached 64 passing tests.
 - Day 8: Added pricing configuration and estimated cost calculations. Created `PricingProperties` bound to `gateway.pricing` with `BigDecimal` input and output rates per 1,000 tokens. Implemented `CostCalculator` computing token costs with scale 4 and `RoundingMode.HALF_UP`. Added `estimatedCost` to `UsageSummary` and wired calculation at read-time in `InMemoryUsageTracker`. Added 5 new tests across `CostCalculatorTest` and `UsageControllerTest` (zero tokens, 1000 input tokens, both input and output applied, non-round token half-up rounding, and end-to-end `/api/usage` cost response). Total test suite reached 69 passing tests.
 - Day 9 (Consolidation): No new features or code added. Quizzed on shaky topics (`text.length()` + `NullPointerException`, read-time pricing recalculation, and HTTP 400 vs 401 vs 403) and walked through two older files (`JwtAuthFilter.java` and `PiiRedactor.java`). Solid on `null` safety, read-time pricing, and rule ordering (`API_KEY` before `PHONE`); needed one extra round on 400 vs 403 and exact `JwtAuthFilter` details (`substring(7)` and `finally` clearing `TenantContext`).
+- Day 10: Set up a single local Apache Kafka broker (`apache/kafka:4.1.2`) in **KRaft mode** (ZooKeeper-free) using `docker-compose.yml` with persistent volume `kafka_data` and listener settings for Windows host access (`localhost:9092`). Created the `usage-events` topic (1 partition), streamed test messages between console producer and consumer PowerShell windows, replayed messages with `--from-beginning`, and tested container stop/start persistence (`without` vs `with --from-beginning`). Documented commands and concepts in `docs/kafka-notes.md`. No Spring/Java code modified today.
 
 ## Concepts I understand (in my own words)
 - Maven builds the project and downloads libraries; Spring Boot sets up the web server.
@@ -64,11 +65,15 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Read-time vs write-time pricing trade-off: Computing cost at read time keeps memory fast and lean by storing only raw `AtomicLong` token counts, but changes in configuration retroactively recalculate past totals at the new rate.
 - Asymmetric unit test design: Writing tests with unequal input and output token counts prevents accidental bugs (like swapped multipliers) from passing silently.
 - Java defensive null checks: Unlike Python which often provides helpful built-ins, invoking methods like `prompt.length()` on `null` crashes with `NullPointerException`, requiring defensive checks.
+- `JwtAuthFilter` internals: `authHeader.substring(7)` strips `"Bearer "` and `finally` clears `TenantContext` (`ThreadLocal`) so reused worker threads don't leak previous tenant data.
+- Kafka topic vs. partition: "topic is grp of same type of evnts partition is one lane numbered storage" where messages keep their order.
+- Kafka advertised listener: "advetised listener is used as business acrd from kafka" handed back after connecting (`localhost:9092` so host Java apps can reach Docker).
+- Kafka persistence & offset: Messages survive container stop/start on the Docker disk volume (`kafka_data`); without `--from-beginning` a new consumer waits at the latest offset (0 old messages), while `--from-beginning` rewinds to offset `0`.
 
 ## Concepts I'm still shaky on
 - Java vs Python syntax reflexes (e.g. `text.length()` vs `len(text)`, curly braces `{}` vs colons `:`).
 - Distinguishing HTTP `400 Bad Request` (invalid/blank input) vs `403 Forbidden` (security block) on the first try without mixing them up.
-- Exact mechanics inside `JwtAuthFilter` (`substring(7)` stripping `"Bearer "`, and `finally` clearing `TenantContext` rather than the request/response).
+- Exact Kafka term precision: distinguishing an **offset** (message position number `0, 1, 2...` inside a partition) from the Docker **disk volume** storing the log files.
 
 ## Next up
-- Week 3: Event pipeline (publishing usage events to Kafka topics, batch consumer, and ClickHouse persistence).
+- Week 3 (Day 11): Connect Spring Boot to Kafka using Spring Kafka to publish `UsageEvent` messages onto `usage-events`.
