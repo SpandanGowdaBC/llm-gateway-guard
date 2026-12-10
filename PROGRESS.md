@@ -22,6 +22,7 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Day 8: Added pricing configuration and estimated cost calculations. Created `PricingProperties` bound to `gateway.pricing` with `BigDecimal` input and output rates per 1,000 tokens. Implemented `CostCalculator` computing token costs with scale 4 and `RoundingMode.HALF_UP`. Added `estimatedCost` to `UsageSummary` and wired calculation at read-time in `InMemoryUsageTracker`. Added 5 new tests across `CostCalculatorTest` and `UsageControllerTest` (zero tokens, 1000 input tokens, both input and output applied, non-round token half-up rounding, and end-to-end `/api/usage` cost response). Total test suite reached 69 passing tests.
 - Day 9 (Consolidation): No new features or code added. Quizzed on shaky topics (`text.length()` + `NullPointerException`, read-time pricing recalculation, and HTTP 400 vs 401 vs 403) and walked through two older files (`JwtAuthFilter.java` and `PiiRedactor.java`). Solid on `null` safety, read-time pricing, and rule ordering (`API_KEY` before `PHONE`); needed one extra round on 400 vs 403 and exact `JwtAuthFilter` details (`substring(7)` and `finally` clearing `TenantContext`).
 - Day 10: Set up a single local Apache Kafka broker (`apache/kafka:4.1.2`) in **KRaft mode** (ZooKeeper-free) using `docker-compose.yml` with persistent volume `kafka_data` and listener settings for Windows host access (`localhost:9092`). Created the `usage-events` topic (1 partition), streamed test messages between console producer and consumer PowerShell windows, replayed messages with `--from-beginning`, and tested container stop/start persistence (`without` vs `with --from-beginning`). Documented commands and concepts in `docs/kafka-notes.md`. No Spring/Java code modified today.
+- Day 11: Added Spring Boot 4.2.0 Kafka publishing (`spring-boot-starter-kafka` 4.2.0 + Jackson 3 `tools.jackson.databind.json.JsonMapper`). Created `UsageEventPublisher`, `NoOpUsageEventPublisher` (`gateway.kafka.enabled=false` default), and `KafkaUsageEventPublisher` (`enabled=true`, serializing `UsageEvent` with ISO-8601 `Instant` and `tenantId` as key, logging warnings on failure without throwing). Wired `recordAndPublish` into `ChatService` for ALLOW, FLAG, and BLOCK events. Added 5 unit/slice tests in `KafkaUsageEventPublisherTest` (bringing suite to 74 passing tests without needing a broker). Verified live publishing into `usage-events` with `print.key=true`, then broke Kafka on purpose (stopped container and wrong port `localhost:9999`): confirmed `ChatService` still returns `200 OK`, while `KafkaProducer` blocks ~61.3s on default `max.block.ms=60000`.
 
 ## Concepts I understand (in my own words)
 - Maven builds the project and downloads libraries; Spring Boot sets up the web server.
@@ -69,11 +70,13 @@ Stack: Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 - Kafka topic vs. partition: "topic is grp of same type of evnts partition is one lane numbered storage" where messages keep their order.
 - Kafka advertised listener: "advetised listener is used as business acrd from kafka" handed back after connecting (`localhost:9092` so host Java apps can reach Docker).
 - Kafka persistence & offset: Messages survive container stop/start on the Docker disk volume (`kafka_data`); without `--from-beginning` a new consumer waits at the latest offset (0 old messages), while `--from-beginning` rewinds to offset `0`.
+- Kafka message key (`tenantId`): Passing `tenantId` as the Kafka key ensures all events for a tenant route to the same partition in chronological order instead of scattering when partitions scale.
+- Fail-open telemetry trade-off: Swallowing Kafka failures keeps `POST /api/chat` available (`200 OK`) after the LLM replies, at the cost of losing that `UsageEvent` when the broker is down.
+- Conditional Spring beans: `@ConditionalOnProperty` activates only one `UsageEventPublisher` implementation (`NoOpUsageEventPublisher` when `false`, `KafkaUsageEventPublisher` when `true`), preventing `NoUniqueBeanDefinitionException`.
 
 ## Concepts I'm still shaky on
-- Java vs Python syntax reflexes (e.g. `text.length()` vs `len(text)`, curly braces `{}` vs colons `:`).
-- Distinguishing HTTP `400 Bad Request` (invalid/blank input) vs `403 Forbidden` (security block) on the first try without mixing them up.
-- Exact Kafka term precision: distinguishing an **offset** (message position number `0, 1, 2...` inside a partition) from the Docker **disk volume** storing the log files.
+- Writing Java methods independently (focusing on Python for coding drills right now; paired on `KafkaUsageEventPublisher` implementation).
+- Kafka producer blocking behavior: remembering that even though `KafkaTemplate.send()` returns an async `CompletableFuture`, metadata lookup still blocks up to `max.block.ms` (default 60s) when the broker is unreachable.
 
 ## Next up
-- Week 3 (Day 11): Connect Spring Boot to Kafka using Spring Kafka to publish `UsageEvent` messages onto `usage-events`.
+- Week 3 (Day 12): Kafka consumer / ClickHouse persistence (and optionally reducing `max.block.ms` or offloading publishing off the HTTP thread).

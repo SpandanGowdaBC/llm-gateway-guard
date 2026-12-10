@@ -57,7 +57,8 @@ class UsageControllerTest {
                 .thenAnswer(inv -> "Mock reply to: " + inv.getArgument(0));
 
         usageTracker = new InMemoryUsageTracker();
-        ChatService chatService = new ChatService(mockLlmClient, redactor, scorer, usageTracker);
+        ChatService chatService = new ChatService(
+                mockLlmClient, redactor, scorer, usageTracker, new NoOpUsageEventPublisher());
         ChatController chatController = new ChatController(chatService);
         UsageController usageController = new UsageController(usageTracker);
 
