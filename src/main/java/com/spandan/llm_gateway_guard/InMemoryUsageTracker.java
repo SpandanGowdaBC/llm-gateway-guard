@@ -21,6 +21,7 @@ public class InMemoryUsageTracker implements UsageTracker {
     private final ConcurrentHashMap<String, TenantCounters> map = new ConcurrentHashMap<>();
     private final CostCalculator costCalculator;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public InMemoryUsageTracker(CostCalculator costCalculator) {
         this.costCalculator = costCalculator;
     }

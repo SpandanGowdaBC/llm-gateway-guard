@@ -22,6 +22,29 @@ services:
       KAFKA_LOG_DIRS: /var/lib/kafka/data
     volumes:
       - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    ports:
+      - "127.0.0.1:8123:8123"
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-gateway}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-gateway-local}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "${CLICKHOUSE_USER:-gateway}", "--password", "${CLICKHOUSE_PASSWORD:-gateway-local}", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
 volumes:
   kafka_data:
+  clickhouse_data:

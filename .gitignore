@@ -32,3 +32,7 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Python smoke scripts
+__pycache__/
+*.pyc

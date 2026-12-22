@@ -6,7 +6,7 @@ A Spring Boot gateway that sits in front of LLM APIs to:
 - track usage and cost per tenant
 - stream events through Kafka into ClickHouse
 
-**Status:** Work in progress, built in public. Daily progress is posted on LinkedIn.
+**Status:** Local engineering demo; the LLM provider is mocked. See the verification instructions below.
 
 ## Stack
 Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
@@ -14,8 +14,8 @@ Java 21, Spring Boot 4, JWT, Kafka, ClickHouse, Docker Compose
 ## Roadmap
 - [x] Week 1: Foundation (JWT Auth & Mock LLM Proxy)
 - [x] Week 2: Guardrails (PII Redaction & Injection Scoring)
-- [ ] Week 3: Event pipeline
-- [ ] Week 4: Dashboard and polish
+- [x] Week 3: Event pipeline implementation
+- [x] Week 4: Local test console and verification scripts
 
 ## Guardrails: PII Redaction (Day 3)
 - **API_KEY**: Redacts `sk-...` keys (at least 20 chars). Evaluated first to prevent numbers from being misidentified.
@@ -75,5 +75,40 @@ Regex matching is linear-time and ReDoS-safe, but has trade-offs:
 - **Conditional Switch**: `gateway.kafka.enabled=false` activates `NoOpUsageEventPublisher` (default & tests); `gateway.kafka.enabled=true` activates `KafkaUsageEventPublisher`.
 
 ### Honest Limitations: Event Publishing (Day 11)
-- **No Retries or Outbox**: If Kafka is unreachable when a chat occurs, that `UsageEvent` is dropped to protect chat availability.
-- **Metadata Timeout (`max.block.ms`)**: Even though `KafkaTemplate.send()` returns a `CompletableFuture`, an unreachable broker blocks the HTTP thread up to Kafka's default `60,000 ms` metadata timeout (~61s observed) before failing open to `200 OK`.
+- **No Durable Producer Outbox**: If Kafka is unreachable when a chat occurs, that `UsageEvent` is dropped to protect chat availability.
+- **Metadata Timeout (`max.block.ms`)**: Day 11 observed approximately 61 seconds of blocking when Kafka was unreachable. The current configuration bounds this wait to 1,000 ms, but this is still not a fully nonblocking producer.
+
+## Final local demo: durable usage + dashboard
+
+`POST /api/chat` checks a JWT, scores injection risk, redacts PII, invokes the mock LLM, and records usage. Kafka receives metadata only; its consumer writes the event, Kafka position, and estimated cost to ClickHouse. The producer records an estimated cost at event time using configured sample rates. Legacy events with no cost are priced on ingestion. The persisted summary groups by Kafka topic, partition and offset so replay of a position does not inflate the totals.
+
+The original `GET /api/usage` is a current-process snapshot. `GET /api/usage/persisted` uses the authenticated tenant and returns ClickHouse aggregates only when persistence is enabled. A database problem returns 503 rather than a misleading zero. Records may lag in-memory totals because delivery is asynchronous.
+
+### Run locally
+
+Requirements: Java 21, Python 3, Docker and Docker Compose. From the repository root:
+
+```powershell
+docker compose up -d --wait
+docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic usage-events --partitions 1 --replication-factor 1
+.\mvnw.cmd test
+.\mvnw.cmd spring-boot:run "-Dspring-boot.run.arguments=--gateway.kafka.enabled=true --gateway.clickhouse.enabled=true"
+```
+
+On macOS/Linux, replace the wrapper command with `bash mvnw`. In another terminal:
+
+```powershell
+python scripts/demo_token.py demo
+python scripts/check_gateway.py
+```
+
+Open http://localhost:8080/ and paste the generated token. Use the built-in example prompts, then refresh usage to compare process counters with persisted counters. To check tenant isolation, generate a second token with a different tenant name.
+
+### Verification and limitations
+
+- CI configuration runs the original and new unit tests, starts Kafka/ClickHouse with Compose, and runs a live smoke test with synthetic data. Use the actual workflow result, not a claim in this README, to judge verification.
+- The dashboard does not generate or store JWTs. The local demo has a known default signing secret for development. Do not expose it on the public internet; set an independent strong JWT secret and database credentials outside local use.
+- LLM responses are deliberately mocked; no provider credentials or costs are required. The regex scorer and redactor are educational guardrails, not a complete security solution.
+- Kafka publisher failures can still lose telemetry (no durable outbox). Storage failures retry; malformed events are skipped. Deduplication assumes stable topic/partition/offset identity; do not reuse offsets by recreating Kafka topics while retaining historical ClickHouse data. The local single-broker/database stack is not highly available.
+- In-memory pricing is recalculated using current configuration; persisted costs reflect the producer's event-time sample rate (legacy events: ingestion-time calculation). Costs are estimates, not invoices.
+- Run `docker compose down` to stop the services and keep the local volumes.
